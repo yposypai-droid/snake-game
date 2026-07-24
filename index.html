@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Змейка</title>
+  <style>
+    :root { color-scheme: light; --red:#e95445; --blue:#2769d8; --ink:#252923; --screen:#b9c69b; --muted:#676b61; }
+    * { box-sizing:border-box; }
+    body {
+      margin:0; min-height:100vh; display:grid; place-items:center; padding:24px;
+      font-family:"Courier New",ui-monospace,monospace; background:
+      linear-gradient(90deg,#e8e4d8 1px,transparent 1px),
+      linear-gradient(#e8e4d8 1px,transparent 1px),#f6f1e5;
+      background-size:24px 24px; color:var(--ink);
+    }
+    .game { width:min(94vw,600px); }
+    header { display:flex; align-items:end; justify-content:space-between; margin-bottom:14px; gap:16px; }
+    h1 { margin:0; font-size:clamp(32px,8vw,54px); line-height:.9; letter-spacing:-.08em; text-transform:uppercase; text-shadow:3px 3px 0 #ffc746; }
+    .scoreboard { display:flex; gap:8px; }
+    .stat { min-width:86px; padding:9px 13px; border:3px solid var(--ink); border-radius:3px; background:#fffdf6; box-shadow:4px 4px 0 var(--ink); }
+    .label { display:block; color:var(--muted); font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.08em; }
+    .value { display:block; margin-top:2px; font-size:23px; font-weight:800; }
+    .board-wrap {
+      position:relative; padding:18px; border:4px solid var(--ink); border-radius:14px;
+      background:#efe9d8; box-shadow:8px 8px 0 var(--ink), inset 0 0 0 4px #fff;
+    }
+    canvas { display:block; width:100%; aspect-ratio:1; border:5px inset #727869; border-radius:2px; background:var(--screen); touch-action:none; image-rendering:pixelated; }
+    .overlay {
+      position:absolute; inset:10px; display:grid; place-items:center; padding:30px; text-align:center;
+      border-radius:2px; background:#f7f2e7e8; backdrop-filter:blur(3px); transition:.2s;
+    }
+    .overlay.hidden { opacity:0; pointer-events:none; }
+    .overlay h2 { margin:0 0 8px; font-size:36px; letter-spacing:-.04em; }
+    .overlay p { margin:0 0 22px; color:#555b50; line-height:1.45; }
+    button {
+      border:3px solid var(--ink); border-radius:3px; padding:12px 19px; font:inherit; font-weight:800; cursor:pointer;
+      color:#fff; background:var(--red); box-shadow:4px 4px 0 var(--ink); transition:.12s;
+    }
+    button:hover { transform:translate(-1px,-1px); filter:brightness(1.04); box-shadow:5px 5px 0 var(--ink); }
+    button:active { transform:translate(3px,3px); box-shadow:1px 1px 0 var(--ink); }
+    .toolbar { display:flex; align-items:center; justify-content:space-between; margin-top:14px; gap:12px; }
+    .hint { color:var(--muted); font-size:13px; }
+    #pause { color:var(--ink); background:#ffd25a; padding:10px 14px; }
+    .controls { display:none; grid-template-columns:repeat(3,58px); grid-template-rows:repeat(2,50px); gap:7px; justify-content:center; margin-top:16px; }
+    .controls button { padding:0; font-size:22px; color:#fff; background:var(--blue); }
+    .controls [data-dir="up"] { grid-column:2; }
+    .controls [data-dir="left"] { grid-column:1; grid-row:2; }
+    .controls [data-dir="down"] { grid-column:2; grid-row:2; }
+    .controls [data-dir="right"] { grid-column:3; grid-row:2; }
+    @media (pointer:coarse),(max-width:650px) {
+      body { padding:16px; align-items:start; }
+      .controls { display:grid; }
+      .hint { display:none; }
+      header { align-items:center; }
+      h1 { font-size:39px; }
+      .stat { min-width:70px; padding:7px 10px; }
+      .value { font-size:19px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="game">
+    <header>
+      <h1>Змейка</h1>
+      <div class="scoreboard">
+        <div class="stat"><span class="label">Счёт</span><span class="value" id="score">0</span></div>
+        <div class="stat"><span class="label">Рекорд</span><span class="value" id="best">0</span></div>
+      </div>
+    </header>
+    <section class="board-wrap">
+      <canvas id="board" width="560" height="560" aria-label="Игровое поле змейки"></canvas>
+      <div class="overlay" id="overlay">
+        <div>
+          <h2 id="message">Готова?</h2>
+          <p id="submessage">Собирай синие мячи и не врезайся в себя.<br>Стены переносят на другую сторону.</p>
+          <button id="start">Начать игру</button>
+        </div>
+      </div>
+    </section>
+    <div class="toolbar">
+      <span class="hint">Стрелки / WASD · Пробел — пауза</span>
+      <button id="pause" aria-label="Поставить игру на паузу">Пауза</button>
+    </div>
+    <div class="controls" aria-label="Управление змейкой">
+      <button data-dir="up" aria-label="Вверх">↑</button>
+      <button data-dir="left" aria-label="Влево">←</button>
+      <button data-dir="down" aria-label="Вниз">↓</button>
+      <button data-dir="right" aria-label="Вправо">→</button>
+    </div>
+  </main>
+  <script>
+    const canvas=document.querySelector('#board'),ctx=canvas.getContext('2d');
+    const scoreEl=document.querySelector('#score'),bestEl=document.querySelector('#best');
+    const overlay=document.querySelector('#overlay'),message=document.querySelector('#message');
+    const submessage=document.querySelector('#submessage'),startBtn=document.querySelector('#start'),pauseBtn=document.querySelector('#pause');
+    const cells=20,size=canvas.width/cells;
+    let snake,food,dir,nextDir,score,timer,running=false,paused=false;
+    let best=Number(localStorage.getItem('snake-best')||0); bestEl.textContent=best;
+
+    function reset(){
+      snake=[{x:10,y:10},{x:9,y:10},{x:8,y:10}]; dir={x:1,y:0}; nextDir={...dir}; score=0;
+      scoreEl.textContent=0; placeFood(); draw();
+    }
+    function placeFood(){
+      do food={x:Math.floor(Math.random()*cells),y:Math.floor(Math.random()*cells)};
+      while(snake.some(p=>p.x===food.x&&p.y===food.y));
+    }
+    function start(){
+      clearInterval(timer); reset(); running=true; paused=false; overlay.classList.add('hidden'); pauseBtn.textContent='Пауза';
+      timer=setInterval(tick,115);
+    }
+    function tick(){
+      if(paused)return;
+      dir=nextDir;
+      const head={x:(snake[0].x+dir.x+cells)%cells,y:(snake[0].y+dir.y+cells)%cells};
+      if(snake.some(p=>p.x===head.x&&p.y===head.y)){ gameOver(); return; }
+      snake.unshift(head);
+      if(head.x===food.x&&head.y===food.y){
+        score++; scoreEl.textContent=score; placeFood();
+      } else snake.pop();
+      draw();
+    }
+    function gameOver(){
+      clearInterval(timer); running=false;
+      if(score>best){best=score;localStorage.setItem('snake-best',best);bestEl.textContent=best}
+      message.textContent='Игра окончена';
+      submessage.innerHTML=`Твой результат: <strong>${score}</strong><br>Попробуешь побить рекорд?`;
+      startBtn.textContent='Играть снова'; overlay.classList.remove('hidden');
+    }
+    function setDirection(x,y){
+      if(x===-dir.x&&y===-dir.y)return;
+      nextDir={x,y};
+    }
+    function togglePause(){
+      if(!running)return;
+      paused=!paused; pauseBtn.textContent=paused?'Продолжить':'Пауза';
+      message.textContent='Пауза'; submessage.textContent='Нажми кнопку или пробел, чтобы продолжить.';
+      startBtn.textContent='Продолжить'; overlay.classList.toggle('hidden',!paused);
+    }
+    function roundRect(x,y,w,h,r,fill){
+      ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fillStyle=fill;ctx.fill();
+    }
+    function draw(){
+      ctx.fillStyle='#b9c69b';ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.strokeStyle='#a6b38a';ctx.lineWidth=1;
+      for(let i=1;i<cells;i++){ctx.beginPath();ctx.moveTo(i*size,0);ctx.lineTo(i*size,canvas.height);ctx.stroke();ctx.beginPath();ctx.moveTo(0,i*size);ctx.lineTo(canvas.width,i*size);ctx.stroke()}
+      const fx=food.x*size+size/2,fy=food.y*size+size/2;
+      ctx.fillStyle='#164d9f';ctx.fillRect(food.x*size+4,food.y*size+4,size-8,size-8);
+      ctx.fillStyle='#2e75d8';ctx.fillRect(food.x*size+7,food.y*size+7,size-14,size-14);
+      ctx.fillStyle='#8fbcff';ctx.fillRect(food.x*size+8,food.y*size+8,6,6);
+      snake.forEach((p,i)=>{
+        const pad=3;
+        ctx.fillStyle=i===0?'#20291d':'#394532';
+        ctx.fillRect(p.x*size+pad,p.y*size+pad,size-pad*2,size-pad*2);
+        ctx.fillStyle='#65705a';
+        ctx.fillRect(p.x*size+pad+4,p.y*size+pad+4,size-pad*2-8,size-pad*2-8);
+      });
+      const h=snake[0],cx=h.x*size+size/2,cy=h.y*size+size/2;
+      ctx.fillStyle='#b9c69b';
+      const sideways=dir.x!==0;
+      [[sideways?cx+dir.x*6:cx-6,sideways?cy-6:cy+dir.y*6],[sideways?cx+dir.x*6:cx+6,sideways?cy+6:cy+dir.y*6]].forEach(([x,y])=>{ctx.beginPath();ctx.arc(x,y,2.7,0,Math.PI*2);ctx.fill()});
+    }
+    const keys={ArrowUp:[0,-1],w:[0,-1],W:[0,-1],ArrowDown:[0,1],s:[0,1],S:[0,1],ArrowLeft:[-1,0],a:[-1,0],A:[-1,0],ArrowRight:[1,0],d:[1,0],D:[1,0]};
+    addEventListener('keydown',e=>{if(keys[e.key]){e.preventDefault();setDirection(...keys[e.key])}if(e.code==='Space'){e.preventDefault();togglePause()}});
+    document.querySelectorAll('[data-dir]').forEach(b=>b.addEventListener('pointerdown',()=>setDirection(...({up:[0,-1],down:[0,1],left:[-1,0],right:[1,0]})[b.dataset.dir])));
+    let sx=0,sy=0;
+    canvas.addEventListener('pointerdown',e=>{sx=e.clientX;sy=e.clientY});
+    canvas.addEventListener('pointerup',e=>{const dx=e.clientX-sx,dy=e.clientY-sy;if(Math.max(Math.abs(dx),Math.abs(dy))<20)return;Math.abs(dx)>Math.abs(dy)?setDirection(Math.sign(dx),0):setDirection(0,Math.sign(dy))});
+    startBtn.addEventListener('click',()=>paused?togglePause():start());
+    pauseBtn.addEventListener('click',togglePause);
+    reset();
+  </script>
+</body>
+</html>
